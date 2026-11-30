@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { query, retry, staleReplica } from "../scripts/lib/socrata.mjs";
+import { query, retry, staleDelay, staleReplica } from "../scripts/lib/socrata.mjs";
 
 const soda = (served, truth = served, outOfDate = "false") =>
   new Headers({
@@ -80,6 +80,13 @@ test("a source that stays stale fails with a clear message", async () => {
   const { error, calls } = await replay([{ stale: true }]);
   assert.match(error.message, /kept answering .* from a stale replica/);
   assert.equal(calls, retry.stale + 1);
+});
+
+test("stale retries stretch out to ride through a lagging stretch", () => {
+  const delays = Array.from({ length: retry.stale }, (_, i) => staleDelay(i + 1));
+  assert.deepEqual(delays.slice(0, 6), [3000, 6000, 12000, 24000, 48000, 60000]);
+  // Nov 30's nine stale answers came over three minutes; allow well beyond.
+  assert.ok(delays.reduce((a, b) => a + b) > 6 * 60_000);
 });
 
 test("outages still give up after the usual retries", async () => {
