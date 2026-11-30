@@ -26,12 +26,15 @@ export function staleReplica(id, headers) {
 }
 
 // Replicas answer at random (about half were stale on Nov 7, 2026), so a
-// stale answer gets its own quick retries instead of using up the backoff
-// meant for outages. Outages and throttling (Nov 8: the audit's six parallel
-// queries drew 429s after 503s) back off 5s, 15s, 45s, then 90s.
+// stale answer gets its own retries instead of using up the backoff meant for
+// outages. They start quick and stretch from 3s to a minute apart: on Nov 30
+// one query drew nine stale answers over three minutes and failed the
+// refresh. Outages and throttling (Nov 8: the audit's six parallel queries
+// drew 429s after 503s) back off 5s, 15s, 45s, then 90s.
 export const retry = {
-  stale: 8,
+  stale: 12,
   staleDelayMs: 3000,
+  maxStaleDelayMs: 60_000,
   failures: 5,
   backoffMs: 5000,
   maxBackoffMs: 90_000,
@@ -53,6 +56,10 @@ async function fetchText(url, init) {
     if (next) next();
     else active--;
   }
+}
+
+export function staleDelay(stale) {
+  return Math.min(retry.maxStaleDelayMs, retry.staleDelayMs * 2 ** (stale - 1));
 }
 
 function backoff(failures, error) {
@@ -91,8 +98,11 @@ export async function query(id, params, metadata = false) {
           error.retryable = false;
           throw error;
         }
-        console.warn(`Retrying ${id} (stale replica ${stale}/${retry.stale})`);
-        await delay(retry.staleDelayMs);
+        const served = response.headers.get("x-soda2-secondary-last-modified");
+        console.warn(
+          `Retrying ${id} (stale replica ${stale}/${retry.stale}${served ? `, data as of ${served}` : ""})`,
+        );
+        await delay(staleDelay(stale));
         continue;
       }
       return JSON.parse(text);

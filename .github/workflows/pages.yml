@@ -9,6 +9,9 @@ on:
     # Weekly, Mondays: the atlas counts by month, so daily refreshes mostly
     # re-downloaded unchanged history from NYC Open Data.
     - cron: "23 10 * * 1"
+    # Tuesday backup in case NYC Open Data spoiled Monday's (Nov 30, 2026: a
+    # stale replica). It skips the refresh when Monday's already landed.
+    - cron: "23 10 * * 2"
   workflow_dispatch:
     inputs:
       refresh_data:
@@ -39,13 +42,32 @@ jobs:
           node-version: "24"
           cache: npm
       - run: npm ci
+      - name: Decide whether to refresh data
+        id: plan
+        env:
+          BACKUP: ${{ github.event.schedule == '23 10 * * 2' }}
+        run: |
+          refresh=false
+          case "${{ github.event_name }}" in
+            workflow_dispatch) refresh=${{ inputs.refresh_data }} ;;
+            schedule) refresh=true ;;
+          esac
+          # The backup run refreshes only if the published snapshot predates Monday's run.
+          if [ "$BACKUP" = true ] && node -e '
+            const { generatedAt } = JSON.parse(require("fs").readFileSync("public/data/sightings.json"));
+            process.exit(Date.now() - Date.parse(generatedAt) < 36 * 3600_000 ? 0 : 1);
+          '; then
+            echo "Monday's refresh already published; skipping the backup refresh"
+            refresh=false
+          fi
+          echo "refresh=$refresh" >> "$GITHUB_OUTPUT"
       - name: Refresh public NYC data
-        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.refresh_data)
+        if: steps.plan.outputs.refresh == 'true'
         env:
           SOCRATA_APP_TOKEN: ${{ secrets.SOCRATA_APP_TOKEN }}
         run: npm run data:refresh
       - name: Independently audit source totals and rankings
-        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.refresh_data)
+        if: steps.plan.outputs.refresh == 'true'
         env:
           SOCRATA_APP_TOKEN: ${{ secrets.SOCRATA_APP_TOKEN }}
         run: npm run data:audit
@@ -58,7 +80,7 @@ jobs:
       - name: Test desktop and mobile interactions
         run: npm run test:e2e
       - name: Preserve verified data snapshot
-        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.refresh_data)
+        if: steps.plan.outputs.refresh == 'true'
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
