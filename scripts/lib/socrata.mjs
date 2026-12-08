@@ -10,17 +10,16 @@ export function sourceWhere(id) {
 
 // NYC Open Data sometimes answers from a lagging replica (seen Nov 2026: a
 // count two days old between current ones). Mixing replicas breaks every
-// reconciliation check, so reject answers older than the newest one seen.
+// reconciliation check, so reject answers older than the newest data already
+// served. The out-of-date flag and truth time aren't used: for hours after
+// each nightly update every replica can flag itself (Dec 8, 2026), and a
+// consistent day-old answer beats none.
 const newest = new Map();
 export function staleReplica(id, headers) {
-  if (headers.get("x-soda2-data-out-of-date") === "true") return true;
   const time = (name) => Date.parse(headers.get(name) ?? "") || 0;
   const served =
     time("x-soda2-secondary-last-modified") || time("last-modified");
-  const known = Math.max(
-    newest.get(id) || 0,
-    time("x-soda2-truth-last-modified"),
-  );
+  const known = newest.get(id) || 0;
   newest.set(id, Math.max(known, served));
   return served > 0 && served < known;
 }
@@ -30,12 +29,13 @@ export function staleReplica(id, headers) {
 // outages. They start quick and stretch from 3s to a minute apart: on Nov 30
 // one query drew nine stale answers over three minutes and failed the
 // refresh. Outages and throttling (Nov 8: the audit's six parallel queries
-// drew 429s after 503s) back off 5s, 15s, 45s, then 90s.
+// drew 429s after 503s) back off 5s, 15s, 45s, then 90s, for about nine
+// minutes in all (Dec 7: five retries ran out mid-outage).
 export const retry = {
   stale: 12,
   staleDelayMs: 3000,
   maxStaleDelayMs: 60_000,
-  failures: 5,
+  failures: 8,
   backoffMs: 5000,
   maxBackoffMs: 90_000,
   concurrency: 2,
