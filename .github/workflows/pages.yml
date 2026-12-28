@@ -72,8 +72,6 @@ jobs:
           SOCRATA_APP_TOKEN: ${{ secrets.SOCRATA_APP_TOKEN }}
         run: npm run data:audit
       - name: Validate data, run unit tests, and build
-        env:
-          BASE_PATH: /${{ github.event.repository.name }}/
         run: npm run check
       - name: Install browser
         run: npx playwright install --with-deps chromium
