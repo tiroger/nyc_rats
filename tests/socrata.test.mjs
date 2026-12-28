@@ -20,14 +20,17 @@ test("answers from a replica behind the newest one seen are stale", () => {
   assert.equal(staleReplica("t-other", soda(old, old)), false);
 });
 
-test("replicas that report themselves behind are stale", () => {
-  const now = "Sat, 07 Nov 2026 02:38:20 GMT",
-    old = "Thu, 05 Nov 2026 02:46:28 GMT";
+test("a replica's own out-of-date flag doesn't reject consistent data", () => {
+  const now = "Mon, 07 Dec 2026 02:45:10 GMT",
+    old = "Sun, 06 Dec 2026 03:03:22 GMT";
+  // Seen Dec 8, 2026: after a nightly update every replica flagged itself
+  // while serving the same, consistent data.
+  assert.equal(staleReplica("t-flag", soda(now, now, "true")), false);
+  assert.equal(staleReplica("t-flag", soda(now, now, "true")), false);
+  // A replica behind the truth is still fine until newer data has been served.
+  assert.equal(staleReplica("t-self", soda(old, now)), false);
+  assert.equal(staleReplica("t-self", soda(now)), false);
   assert.equal(staleReplica("t-self", soda(old, now)), true);
-  assert.equal(staleReplica("t-flag", soda(now, now, "true")), true);
-  // Seen in production: the lagging replica flags itself, but its other
-  // headers carry its own (old) times.
-  assert.equal(staleReplica("t-seen", soda(old, old, "true")), true);
 });
 
 test("a dataset update mid-run is accepted and becomes the new floor", () => {
@@ -42,23 +45,28 @@ test("responses without freshness headers are not rejected", () => {
   assert.equal(staleReplica("t-bare", new Headers()), false);
 });
 
-// Replays canned responses through query() with no real waiting.
+// Replays canned responses through query() with no real waiting. Fresh
+// answers carry the newest data; stale ones a day older.
+const FRESH = "Mon, 07 Dec 2026 02:45:10 GMT",
+  OLD = "Sun, 06 Dec 2026 03:03:22 GMT";
 async function replay(responses) {
   const realFetch = globalThis.fetch,
     realWarn = console.warn,
     saved = { ...retry };
   Object.assign(retry, { staleDelayMs: 0, backoffMs: 0 });
   console.warn = () => {};
+  const id = `t-replay-${Math.random()}`;
+  staleReplica(id, soda(FRESH));
   let calls = 0;
   globalThis.fetch = async () => {
     const r = responses[Math.min(calls++, responses.length - 1)];
     return new Response(JSON.stringify(r.body ?? [{ n: "1" }]), {
       status: r.status ?? 200,
-      headers: r.stale ? { "x-soda2-data-out-of-date": "true" } : {},
+      headers: soda(r.stale ? OLD : FRESH),
     });
   };
   try {
-    return { result: await query(`t-replay-${Math.random()}`, {}), calls };
+    return { result: await query(id, {}), calls };
   } catch (error) {
     return { error, calls };
   } finally {
