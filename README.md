@@ -1,6 +1,6 @@
 # Ratlas — New York, from the ground up.
 
-An independent, interactive atlas of NYC 311 rat-sighting reports. Built with React, Vite, and D3; deployed to **https://tiroger.github.io/nyc_rats/** through GitHub Actions.
+An independent, interactive atlas of NYC 311 rat-sighting reports. Built with React, Vite, and D3; deployed to **https://ratlas.cyclingscientist.com/** through GitHub Actions.
 
 ## Explore
 
@@ -28,7 +28,7 @@ npm ci
 npm run dev
 ```
 
-Open the printed URL, normally `http://127.0.0.1:5173/nyc_rats/`.
+Open the printed URL, normally `http://127.0.0.1:5173/`.
 
 ```sh
 npm run check       # data tests, snapshot/geography validation, production build
@@ -40,7 +40,7 @@ npm run data:audit   # independently verify counts against NYC APIs
 npm run geo:subway   # rebuild the optional subway layer from MTA open data
 ```
 
-`BASE_PATH` overrides the default `/nyc_rats/` build prefix. Set it to `/` for a root-domain deployment. The optional `SOCRATA_APP_TOKEN` shell environment variable gives data refreshes a dedicated API request pool. No token is required to run the site. `.env.example` documents the setting; the Node script reads the process environment, so export the variable before running it.
+The build uses relative paths, so it works at a domain's root or under a project path such as `/nyc_rats/`; `BASE_PATH` sets a fixed prefix instead. The optional `SOCRATA_APP_TOKEN` shell environment variable gives data refreshes a dedicated API request pool. No token is required to run the site. `.env.example` documents the setting; the Node script reads the process environment, so export the variable before running it.
 
 ## Data and definitions
 
